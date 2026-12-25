@@ -1,4 +1,4 @@
-"""SQLite database helpers for KinaBot V1."""
+﻿"""SQLite database helpers for KinaBot V1."""
 
 from __future__ import annotations
 
