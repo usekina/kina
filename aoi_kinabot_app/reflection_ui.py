@@ -181,6 +181,9 @@ def render_private_record(user_id: int, session_id: int, language: str):
                 except DailyLimitReached:
                     st.warning(tr(language, "Today's analysis allowance is used. The correction is saved for later.",
                                   "本日の解析回数に達しました。修正は保存されています。", "今日分析次数已用完，修订已保存，可稍后分析。"))
+                except Exception:
+                    st.error(tr(language, "Could not save the new analysis. Your original and correction remain available.",
+                                "新しい解析を保存できません。原本と修正は保持されています。", "无法保存新分析，原始记录与修订仍可查看。"))
 
     with st.expander(tr(language, "AI assistant · continue this reflection", "AIアシスタント・振り返りを続ける", "AI 助手 · 继续聊这段记录")):
         st.caption(tr(language, "Only the passage below is read by the local model. It does not change scores. No external AI request is made.",
@@ -210,6 +213,9 @@ def render_private_record(user_id: int, session_id: int, language: str):
             delete_reflection(user_id, session_id)
             # Clear the review session's cached content, not other accounts' data.
             for key in list(st.session_state):
-                if str(session_id) in key and key.startswith(("assistant_", "original_transcript_", "corrected_text_", "playback_")):
+                if key in {f"{prefix}_{session_id}" for prefix in (
+                    "assistant_passage", "assistant_consent", "assistant_reply",
+                    "original_transcript", "corrected_text", "playback_start"
+                )}:
                     del st.session_state[key]
             st.rerun()

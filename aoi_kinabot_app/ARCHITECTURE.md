@@ -5,6 +5,16 @@ This document applies only to the Aoi-maintained implementation in
 
 ## Data Flow
 
+The private-history proposal supersedes the temporary-content flow below for
+the public app after updated consent. A successful transaction stores audio,
+original transcript, timestamps, scores and the quota receipt together in
+SQLite. Owner-scoped review supports export, separate corrections/reanalysis
+and explicit deletion. No automatic expiry applies. The offline research API
+retains the temporary-content path. The diagrams below describe the previous
+release and must not be used as the proposed public-app retention contract.
+See [the decision record](../docs/feedback/2026-12-25-private-reflection-review.md)
+for provenance, comparison rules and pending operational validation.
+
 ```mermaid
 flowchart TD
     A["Recording on user's phone or PC"] --> B["Temporary KinaBot processing copy"]
@@ -127,7 +137,8 @@ fallback.
 |---|---|
 | Source audio on user device | Controlled by user |
 | Temporary uploaded audio | Deleted after processing |
-| Full transcript | Processed in memory; not persisted |
+| Public-app saved recording and full transcript | No automatic expiry after updated consent; user/account deletion |
+| Offline API full transcript | Processed in memory; not persisted |
 | Name and email | Stored for account access |
 | Consent/profile | Stored and versioned |
 | Session metadata | Stored |

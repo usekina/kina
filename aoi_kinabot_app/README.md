@@ -135,15 +135,20 @@ that a score change represents cognitive decline.
 ## Privacy and Data
 
 The source recording remains on the user's phone or computer. When selected
-for analysis, KinaBot creates only a temporary server-side working copy.
+for analysis, KinaBot creates a temporary server-side working copy. In this
+proposed version, successful public-app analyses also save a private copy after
+the updated consent notice is accepted.
 
 - Speech-to-text is processed locally/private to the KinaBot environment.
 - Python/NLP feature calculation is performed by KinaBot.
 - Temporary audio is deleted after processing, including error paths.
-- Raw audio and full transcripts are not stored.
+- Completed public-app audio and original transcripts are stored privately with
+  their results, without automatic expiry, until the user deletes the record or
+  account. Corrections and reanalyses are distinct records. The offline research
+  API continues to exclude stored audio and full transcripts.
 - Audio and full transcripts are not sent to OpenAI.
 
-KinaBot stores the minimum data needed for accounts and longitudinal use:
+KinaBot stores account and longitudinal reflection data:
 
 - name and email;
 - optional profile fields and consent version;

@@ -48,4 +48,14 @@ An automatic approval review rejected the proposed external-provider transcript 
 
 Automated application suite: **97 passed**, one third-party deprecation warning, on Windows/Python 3.11.7. The language UI test now allows a 15-second cold-start timeout; its navigation and language-independence assertions are unchanged. Synthetic tests cover atomic persistence, cross-owner denial, retries, correction provenance, export, deletion, quotas, initial-reference construction, smoothing and local assistant failures.
 
+Additional synthetic UI acceptance covers review, correction without overwriting,
+segment playback controls, confirmed deletion, preservation of other record caches,
+and rejection of malformed transcript timing. These use valid silent WAV fixtures,
+not real speech-recognition or microphone validation.
+
+The reported GitHub failure was a test-only hard import of the optional OpenAI
+SDK. The test now installs a failing client stand-in rather than importing the
+SDK, preserving the assertion that wellness choices never request the API.
+No production dependency or network call was added to fix the test.
+
 Still required before release: full manual browser acceptance, representative microphone/codec checks, persistent-volume/restore/deletion validation, consent copy review, real local-model latency/language testing and voice-output integration. No production deployment or clinical validation is claimed. This document and the draft PR are review materials, not a release announcement.

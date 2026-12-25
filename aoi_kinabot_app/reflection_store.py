@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 from pathlib import Path
 import zipfile
 
@@ -48,9 +49,22 @@ def validate_reflection(reflection):
         ".wav", ".mp3", ".mp4", ".mpeg", ".mpga", ".m4a", ".webm"
     }:
         raise ValueError("Unsupported recording format.")
+    segments = reflection.get("segments", [])
+    if not isinstance(segments, list) or len(segments) > 20_000:
+        raise ValueError("Invalid transcript segments.")
+    for segment in segments:
+        if not isinstance(segment, dict) or not isinstance(segment.get("text"), str):
+            raise ValueError("Invalid transcript segment.")
+        start, end = segment.get("start"), segment.get("end")
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+               for v in (start, end)) or start < 0 or end < start:
+            raise ValueError("Invalid transcript timing.")
+    acoustic = reflection.get("acoustic_metrics", {})
+    if not isinstance(acoustic, dict):
+        raise ValueError("Invalid acoustic metrics.")
     # Serialization is validated before opening the completion transaction.
-    json.dumps(reflection.get("segments", []), allow_nan=False)
-    json.dumps(reflection.get("acoustic_metrics", {}), allow_nan=False)
+    json.dumps(segments, allow_nan=False)
+    json.dumps(acoustic, allow_nan=False)
 
 
 def save_reflection_in_transaction(conn, session_id, user_id, reflection, now):

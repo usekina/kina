@@ -22,8 +22,13 @@ def setup_db(tmp_path, monkeypatch):
 
 def test_actions_do_not_follow_score_changes_or_call_api(monkeypatch):
     monkeypatch.setenv('OPENAI_API_KEY','must-not-be-used')
-    import openai
-    monkeypatch.setattr(openai,'OpenAI',lambda *a,**k: pytest.fail('Unexpected API request'))
+    import sys
+    from types import ModuleType
+    # This deterministic path must work without the optional SDK installed.
+    # A failing stand-in still catches accidental API-client construction.
+    sdk = ModuleType('openai')
+    sdk.OpenAI = lambda *a, **k: pytest.fail('Unexpected API request')
+    monkeypatch.setitem(sys.modules, 'openai', sdk)
     assert generate_wellness_insight([row(1,10),row(2,90)],'English') == generate_wellness_insight([row(1,90),row(2,10)],'English')
     for language in COPY:
         assert wellness_suggestions(language,[row(1,10)]) == wellness_suggestions(language,[row(1,90)])
