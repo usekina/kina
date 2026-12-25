@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 import json
+import os
 import uuid
 import pandas as pd
 import streamlit as st
@@ -78,6 +79,9 @@ from wellness_guidance import wellness_suggestions
 
 
 st.set_page_config(page_title="KinaBot", page_icon="🎙️", layout="wide")
+if os.getenv("KINABOT_PRIVATE_BETA", "false").lower() == "true":
+    from private_beta import require_private_access
+    require_private_access(ADMIN_KEY)
 init_db()
 browser_timezone = st.context.timezone or "UTC"
 st.session_state.browser_timezone = browser_timezone
