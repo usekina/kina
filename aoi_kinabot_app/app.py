@@ -70,6 +70,8 @@ from speech_to_text import (
 )
 from scoring import display_feature_name, feature_explanation
 from clarity_ui import inject_theme, ui_copy, render_result, recording_prompt
+from reflection_ui import render_recording_assistant, tr
+from local_time import next_reset_display
 from radar_view import measured_score
 from admin_view import is_owner, render_admin, verify_owner_key
 from wellness_guidance import wellness_suggestions
@@ -78,6 +80,7 @@ from wellness_guidance import wellness_suggestions
 st.set_page_config(page_title="KinaBot", page_icon="🎙️", layout="wide")
 init_db()
 browser_timezone = st.context.timezone or "UTC"
+st.session_state.browser_timezone = browser_timezone
 today = local_date_iso(browser_timezone)
 
 inject_theme()
@@ -630,14 +633,14 @@ with st.expander("Manage my data"):
     )
     if st.button("Withdraw from research"):
         withdraw_research_consent(st.session_state.user_id)
-        st.session_state["research_pilot_consent"] = False
+        st.session_state[f"research_pilot_consent_{CONSENT_VERSION}"] = False
         st.warning("Future research collection is stopped. You must re-consent to rejoin.")
         st.stop()
     if st.button("Log out"):
         st.session_state.clear()
         st.rerun()
     st.divider()
-    st.caption("Account deletion permanently removes your profile, sessions, scores, habits, wellness plans, consent records, and verification records.")
+    st.caption("Account deletion removes your live profile, saved recordings, transcripts, corrections, sessions, scores, habits, wellness plans, consent and verification records. Backups follow the operator's documented lifecycle.")
     delete_confirm = st.checkbox("I understand this cannot be undone.")
     if st.button("Delete account and history", disabled=not delete_confirm):
         delete_user_research_data(st.session_state.user_id)
@@ -653,7 +656,7 @@ if primary_view == "admin":
 
 if primary_view == "results":
     assign_timezone_to_legacy_sessions(st.session_state.user_id, browser_timezone)
-    render_result([dict(row) for row in get_user_scores(st.session_state.user_id)], st.session_state.ui_language)
+    render_result([dict(row) for row in get_user_scores(st.session_state.user_id)], st.session_state.ui_language, user_id=st.session_state.user_id)
     render_wellness_choice(st.session_state.user_id, today, st.session_state.ui_language, show_observation=True)
     st.stop()
 
@@ -807,10 +810,16 @@ with st.expander("Read Research Notice", expanded=False):
         """
     )
 
+if not OFFLINE_RESEARCH_MODE:
+    st.info(tr(st.session_state.ui_language,
+        "Updated private history: every completed recording, transcript and result is saved with no automatic expiry until you delete it or your account. You can review and export it. No content is sent to an external AI assistant. Service availability and backups follow the operator's policy.",
+        "新しい非公開履歴：完了した録音・全文・結果は自動期限なしで保存されます。自分で削除・書き出しできます。外部AIへは送信しません。稼働・バックアップは運用方針に従います。",
+        "新的私人历史：每次成功分析的录音、转写和结果均保存，不自动到期；你可随时回看、导出或主动删除。不向外部 AI 助手发送内容。服务运行与备份按运营方说明处理。"))
+
 consent = st.checkbox(
     "I have had an opportunity to review the Research Notice and agree to join the KinaBot Research Pilot.",
     value=has_active_consent(st.session_state.user_id, CONSENT_VERSION),
-    key="research_pilot_consent",
+    key=f"research_pilot_consent_{CONSENT_VERSION}",
 )
 
 if not consent:
@@ -824,6 +833,7 @@ tests_today = count_tests_today(st.session_state.user_id, today)
 remaining = MAX_TESTS_PER_DAY - tests_today
 if remaining <= 0:
     st.info(challenge_copy["limit"])
+    st.caption(tr(st.session_state.ui_language, "Next analysis allowance: ", "次の解析回数リセット：", "下次分析次数恢复：") + next_reset_display(browser_timezone))
     render_wellness_choice(st.session_state.user_id, today, st.session_state.ui_language)
     st.stop()
 
@@ -840,8 +850,9 @@ st.markdown(
 
 language = render_speaking_language(st.session_state.ui_language, location='recording')
 st.caption(language_copy(st.session_state.ui_language)['record_hint'])
+assistant_active, assistant_prompt = render_recording_assistant(language, st.session_state.user_id)
 
-session_type = "Daily reflection"
+session_type = "Guided reflection" if assistant_active else "Daily reflection"
 st.markdown(f"**{capture_copy['method']}**")
 audio_method = st.radio(
     capture_copy["method"],
@@ -866,7 +877,9 @@ if selected_audio is not None:
     st.audio(selected_audio)
     st.caption(
         f"Ready: {selected_audio.name} "
-        f"({selected_audio.size / 1024:.1f} KB). Raw audio will not be stored."
+        f"({selected_audio.size / 1024:.1f} KB). " +
+        ("Study mode: temporary processing only." if OFFLINE_RESEARCH_MODE else
+         "Recording and transcript will be saved to your private history, with no automatic expiry.")
     )
     audio_extension = selected_audio.name.rsplit(".", 1)[-1].lower()
     can_transcribe = audio_extension in LOCAL_TRANSCRIPTION_TYPES
@@ -901,12 +914,14 @@ if st.button(ui_copy("analyze", st.session_state.ui_language), type="primary", u
                 selected_audio,
                 selected_audio.name,
                 LANGUAGE_CODES[language],
+                include_segments=not OFFLINE_RESEARCH_MODE,
             )
             if not transcribed:
                 analysis_status.update(label="Transcription failed", state="error")
                 st.error(transcript_or_error)
                 st.stop()
 
+            transcript_segments = acoustic_metrics.pop("transcript_segments", [])
             st.write("Analyzing observable communication patterns…")
             scores, session_summary = analyze_transcript(
                 transcript_or_error,
@@ -923,7 +938,7 @@ if st.button(ui_copy("analyze", st.session_state.ui_language), type="primary", u
                     app_version=APP_VERSION,
                     consent_version=CONSENT_VERSION,
                     scoring_model_version=SCORING_MODEL_VERSION,
-                    analysis_pipeline_id=ANALYSIS_PIPELINE_ID,
+                    analysis_pipeline_id=ANALYSIS_PIPELINE_ID + ("|context=guided-v1" if assistant_active else "|context=natural-v1"),
                     scores=scores,
                     max_tests_per_day=MAX_TESTS_PER_DAY,
                     session_type=session_type,
@@ -931,10 +946,19 @@ if st.button(ui_copy("analyze", st.session_state.ui_language), type="primary", u
                     duration_seconds=detected_duration or audio_metadata["duration_seconds"],
                     timezone_name=browser_timezone,
                     idempotency_key=request_key,
+                    reflection=None if OFFLINE_RESEARCH_MODE else {
+                        "audio": bytes(selected_audio.getbuffer()), "filename": selected_audio.name,
+                        "transcript": transcript_or_error, "segments": transcript_segments,
+                        "acoustic_metrics": acoustic_metrics, "prompt": assistant_prompt,
+                    },
                 )
             except DailyLimitReached as exc:
                 analysis_status.update(label="Daily limit reached", state="error")
                 st.warning(str(exc))
+                st.stop()
+            except Exception:
+                analysis_status.update(label="Could not save the complete record", state="error")
+                st.error("Your recording was not fully saved. No completed analysis was charged; retry or contact the operator.")
                 st.stop()
             if already_saved:
                 st.info("This analysis was already saved; showing the existing result.")

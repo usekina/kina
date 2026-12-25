@@ -20,6 +20,7 @@ def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA secure_delete=ON")
     return conn
 
 
@@ -149,6 +150,18 @@ def init_db() -> None:
             "CREATE UNIQUE INDEX IF NOT EXISTS ux_sessions_idempotency_key "
             "ON test_sessions(idempotency_key) WHERE idempotency_key IS NOT NULL"
         )
+        from reflection_store import init_reflection_schema
+        init_reflection_schema(conn)
+        conn.execute("""CREATE TABLE IF NOT EXISTS analysis_completions (
+            session_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+            session_date TEXT NOT NULL, session_number INTEGER NOT NULL,
+            idempotency_key TEXT, created_at TEXT NOT NULL
+        )""")
+        conn.execute(
+            "INSERT OR IGNORE INTO analysis_completions "
+            "SELECT id,user_id,session_date,session_number,idempotency_key,created_at "
+            "FROM test_sessions"
+        )
 
 
 def _migrate_feature_scores_nullable(conn: sqlite3.Connection) -> None:
@@ -185,6 +198,11 @@ def _migrate_feature_scores_nullable(conn: sqlite3.Connection) -> None:
 
 def _repair_legacy_session_number_duplicates(conn: sqlite3.Connection) -> None:
     """Normalize legacy numbering before adding the production uniqueness index."""
+    if not conn.execute(
+        "SELECT 1 FROM test_sessions GROUP BY user_id,session_date,session_number "
+        "HAVING COUNT(*)>1 LIMIT 1"
+    ).fetchone():
+        return
     rows = conn.execute(
         """
         SELECT id, user_id, session_date
@@ -233,10 +251,15 @@ def find_user_id_by_email_hash(email_hash: str) -> int | None:
 
 
 def delete_user_research_data(user_id: int) -> bool:
-    """Delete one participant's local records in an explicit transaction."""
+    """Explicit user/account deletion, never invoked by schema migration."""
     with get_connection() as conn:
         if not conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone():
             return False
+        conn.execute("DELETE FROM transcript_revisions WHERE user_id=?", (user_id,))
+        conn.execute("DELETE FROM reflection_media WHERE user_id=?", (user_id,))
+        conn.execute("DELETE FROM analysis_completions WHERE user_id=?", (user_id,))
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_calls'").fetchone():
+            conn.execute("DELETE FROM assistant_calls WHERE user_id=?", (user_id,))
         session_ids = [
             int(row["id"])
             for row in conn.execute(
@@ -422,11 +445,13 @@ def count_tests_today(user_id: int, session_date: str) -> int:
     with get_connection() as conn:
         row = conn.execute(
             """
-            SELECT COUNT(*) AS count
-            FROM test_sessions
-            WHERE user_id = ? AND session_date = ?
+            SELECT COUNT(*) AS count FROM (
+                SELECT id FROM test_sessions WHERE user_id=? AND session_date=?
+                UNION SELECT session_id FROM analysis_completions
+                WHERE user_id=? AND session_date=?
+            )
             """,
-            (user_id, session_date),
+            (user_id, session_date, user_id, session_date),
         ).fetchone()
         return int(row["count"])
 
@@ -448,6 +473,8 @@ def assign_timezone_to_legacy_sessions(user_id: int, timezone_name: str) -> int:
             """,
             (user_id,),
         ).fetchall()
+        if not rows:
+            return 0
         for row in rows:
             local_date = utc_iso_to_local_date(row["created_at"], timezone_name)
             conn.execute(
@@ -476,6 +503,13 @@ def assign_timezone_to_legacy_sessions(user_id: int, timezone_name: str) -> int:
                 "UPDATE test_sessions SET session_number = ? WHERE id = ?",
                 (counters[session_date], row["id"]),
             )
+        conn.execute(
+            "UPDATE analysis_completions SET "
+            "session_date=(SELECT session_date FROM test_sessions WHERE id=session_id), "
+            "session_number=(SELECT session_number FROM test_sessions WHERE id=session_id) "
+            "WHERE user_id=? AND session_id IN (SELECT id FROM test_sessions WHERE user_id=?)",
+            (user_id, user_id),
+        )
         return len(rows)
 
 
@@ -540,6 +574,7 @@ def complete_test_session(
     duration_seconds: float | None = None,
     timezone_name: str | None = None,
     idempotency_key: str | None = None,
+    reflection: dict | None = None,
 ) -> tuple[int, int, bool]:
     """Atomically enforce quota and persist one complete scored session.
 
@@ -547,24 +582,39 @@ def complete_test_session(
     outside this short write transaction; all database writes commit or roll back.
     """
     score_rows = list(scores)
+    from reflection_store import validate_reflection, save_reflection_in_transaction
+    validate_reflection(reflection)
     with get_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         if idempotency_key:
             existing = conn.execute(
-                "SELECT id, session_number FROM test_sessions WHERE idempotency_key = ?",
+                "SELECT id, session_number, user_id FROM test_sessions WHERE idempotency_key = ?",
                 (idempotency_key,),
             ).fetchone()
             if existing:
+                if int(existing["user_id"]) != user_id:
+                    raise ValueError("Analysis request is unavailable.")
                 return int(existing["id"]), int(existing["session_number"]), True
+            if conn.execute(
+                "SELECT 1 FROM analysis_completions WHERE idempotency_key=?", (idempotency_key,)
+            ).fetchone():
+                raise ValueError("That record was deleted. Start a new analysis.")
 
         count = conn.execute(
-            "SELECT COUNT(*) AS count FROM test_sessions WHERE user_id = ? AND session_date = ?",
-            (user_id, session_date),
+            "SELECT COUNT(*) AS count FROM ("
+            "SELECT id FROM test_sessions WHERE user_id=? AND session_date=? "
+            "UNION SELECT session_id FROM analysis_completions WHERE user_id=? AND session_date=?)",
+            (user_id, session_date, user_id, session_date),
         ).fetchone()["count"]
         if int(count) >= max_tests_per_day:
             raise DailyLimitReached("Daily reflection limit reached.")
 
-        session_number = int(count) + 1
+        session_number = int(conn.execute(
+            "SELECT COALESCE(MAX(session_number),0)+1 FROM ("
+            "SELECT session_number FROM test_sessions WHERE user_id=? AND session_date=? "
+            "UNION ALL SELECT session_number FROM analysis_completions WHERE user_id=? AND session_date=?)",
+            (user_id, session_date, user_id, session_date),
+        ).fetchone()[0])
         now = utc_now_iso()
         cursor = conn.execute(
             """
@@ -602,6 +652,9 @@ def complete_test_session(
                 for item in score_rows
             ],
         )
+        save_reflection_in_transaction(conn, session_id, user_id, reflection, now)
+        conn.execute("INSERT INTO analysis_completions VALUES (?,?,?,?,?,?)",
+                     (session_id, user_id, session_date, session_number, idempotency_key, now))
         return session_id, session_number, False
 
 

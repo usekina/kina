@@ -46,6 +46,7 @@ def transcribe_audio_upload(
     uploaded_file: BinaryIO,
     original_name: str,
     language_code: str,
+    *, include_segments: bool = False,
 ) -> tuple[bool, str, float | None, dict]:
     """Transcribe locally and delete the temporary audio file in every outcome."""
     if not speech_to_text_configured():
@@ -77,6 +78,13 @@ def transcribe_audio_upload(
         duration = getattr(info, "duration", None)
         duration_seconds = float(duration) if duration else None
         acoustic_metrics = calculate_pause_metrics(segments, duration_seconds)
+        if include_segments:
+            acoustic_metrics["transcript_segments"] = [
+                {"start": max(0.0, float(s.start)), "end": max(0.0, float(s.end)),
+                 "text": s.text.strip()} for s in segments
+                if math.isfinite(float(s.start)) and math.isfinite(float(s.end))
+                and float(s.end) >= float(s.start)
+            ]
         return True, text, duration_seconds, acoustic_metrics
     except Exception as exc:
         return False, f"Local speech-to-text failed: {exc}", None, {}

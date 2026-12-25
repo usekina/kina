@@ -16,7 +16,7 @@ from scoring import display_feature_name, feature_explanation
 
 COPY = {
     "record": ("Record", "録音", "录音"),
-    "results": ("Results", "結果", "结果"),
+    "results": ("My records", "私の記録", "我的记录"),
     "history": ("History", "履歴", "历史"),
     "account": ("Account settings", "アカウント設定", "账户设置"),
     "start": ("Start with a short recording.", "短い録音から、はじめよう。", "从一段录音开始。"),
@@ -27,13 +27,14 @@ COPY = {
     "empty": ("Your first recording starts your history.", "最初の録音から、履歴が始まります。", "从第一段录音，开始留下自己的记录。"),
     "choose": ("Choose a recording", "録音を選択", "选择记录"),
     "current": ("This recording", "今回の録音", "本次记录"),
-    "reference": ("Recent reference", "最近の参考値", "近期参考"),
-    "compare": ("Show recent reference", "最近の参考値を重ねる", "叠加近期参考"),
+    "reference": ("Initial personal reference", "初期の個人参考値", "初始个人参考"),
+    "compare": ("Show initial reference", "初期参考値を重ねる", "叠加初始参考"),
     "reference_note": (
-        "Reference: the three preceding recordings with the same language and analysis method. This is a recent mean, not an established personal baseline.",
-        "参考値は、同じ言語・分析方式による直前3回の平均です。確立された個人ベースラインではありません。",
-        "参考来自此前三次同语言、同分析方式的记录均值，尚不是稳定的个人基线。"),
-    "building": ("Recent reference needs 3 earlier comparable recordings. Available: {count}/3.", "参考値には比較可能な過去の録音が3回必要です。現在 {count}/3 回。", "近期参考需要此前三次可比较记录，目前 {count}/3 次。"),
+        "Initial reference: the median of your first three comparable recordings. Fixed for later comparisons unless a source is deleted. Not a health or ability level.",
+        "同条件の最初の3回の中央値です。元記録を削除しない限り以後の参考値は固定です。健康・能力の評価ではありません。",
+        "参考为前三条同条件记录的中位数，之后固定使用；删除来源记录时会重建，不代表健康或能力等级。"),
+    "building": ("Recording {count}/3 saved toward your initial reference. This record is safely in your history.", "初期参考値用の録音を {count}/3 回保存しました。記録は履歴に残ります。", "初始参考记录已保存 {count}/3 条；本次记录已存入历史。"),
+    "profile_ready": ("Three comparable recordings saved. Your initial reference is ready; the next comparable recording can be compared with it.", "同条件の3回を保存しました。次の録音から初期参考値と比較できます。", "三条同条件记录已保存，初始参考已建立；下一条同条件记录可与它比较。"),
     "boundary": ("Feature indexes, 0–100. A larger shape is not better health. No overall score.", "0〜100の特徴指数です。図形の大きさは健康の良し悪しを示しません。総合点はありません。", "0–100 特征指数。图形越大不代表越健康，不设综合总分。"),
     "missing": ("Gaps mean no valid measurement. Missing values are not zero; emotion-word defaults are not measured mood.", "空白は有効な測定がない項目です。0点ではなく、感情語の既定値は気分の測定ではありません。", "留空表示没有有效测量，不是零分；情绪词默认值不代表真实情绪。"),
     "detail": ("All eight features and their meaning", "8つの特徴とその意味", "八项指标与含义"),
@@ -82,7 +83,7 @@ def radar_document(data: dict, language: str, show_reference: bool) -> str:
     new ResizeObserver(draw).observe(svg);draw();</script></body></html>""".replace("PAYLOAD", safe_json)
 
 
-def render_result(records: list[dict], language: str) -> None:
+def render_result(records: list[dict], language: str, user_id: int | None = None) -> None:
     c = lambda key: ui_copy(key, language)
     st.title(c("title"))
     if not records:
@@ -96,12 +97,17 @@ def render_result(records: list[dict], language: str) -> None:
     data = radar_comparison(records, selected)
     seconds = data["metadata"].get("duration_seconds")
     st.caption(f"{c('duration')}: {round(seconds)} {c('seconds')}" if seconds is not None else f"{c('duration')}: {c('unknown')}")
+    if user_id is not None:
+        from reflection_ui import render_private_record
+        render_private_record(user_id, selected, language)
     has_reference = any(v is not None for v in data["reference"])
     show_reference = st.checkbox(c("compare"), value=True, disabled=not has_reference)
     components.html(radar_document(data, language, show_reference and has_reference), height=430, scrolling=False)
     st.caption(c("boundary"))
-    if data["reference_count"] < 3:
-        st.info(c("building").format(count=data["reference_count"]))
+    if not data["profile_ready"]:
+        st.info(c("building").format(count=data["profile_count"]))
+    elif not data["comparison_ready"]:
+        st.success(c("profile_ready"))
     else:
         st.caption(c("reference_note"))
     if any(v is None for v in data["current"]) or (data["reference_count"] == 3 and any(v is None for v in data["reference"])):
@@ -111,9 +117,17 @@ def render_result(records: list[dict], language: str) -> None:
         for name, value, reference in zip(data["features"], data["current"], data["reference"]):
             rows.append({c("feature"): display_feature_name(name, language), c("current"): c("unavailable") if value is None else f"{value:g}", c("reference"): c("unavailable") if reference is None else f"{reference:g}", c("change"): "—" if value is None or reference is None else f"{value-reference:+.1f}", c("explain"): feature_explanation(name, language)})
         st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        from reflection_ui import render_wording_evidence
+        for row in records:
+            if int(row["session_id"]) == selected and row["feature_name"] == "Emotional Tone":
+                render_wording_evidence(row, language)
     with st.expander(c("method")):
         st.caption(" · ".join(data["key"]))
         st.caption(c("reference_note"))
+        st.caption("Reference recording IDs: " + ", ".join(map(str, data["initial_reference_ids"])))
+        if data["profile_ready"]:
+            st.dataframe(pd.DataFrame({c("feature"): [display_feature_name(n, language) for n in data["features"]],
+                                       c("reference"): data["initial_profile"]}), hide_index=True)
     if st.button(c("next"), type="primary", use_container_width=True):
         st.session_state.pending_primary_view = "trends"
         st.rerun()

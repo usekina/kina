@@ -20,7 +20,9 @@ intelligence, cognitive status, cognitive decline, disease, or risk.
 5. Python calculates raw metrics and 0–100 display scores.
 6. KinaBot stores the raw metrics, display scores, language, and scoring
    version.
-7. The temporary audio and full transcript are discarded.
+7. Temporary processing files are deleted. With updated public-app consent,
+   successful recordings and original transcripts are saved privately alongside
+   results until explicit deletion; the offline API does not retain that content.
 
 OpenAI is not involved in transcription or feature scoring.
 

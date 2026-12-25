@@ -1,0 +1,2 @@
+# Optional. Install only for an operator-approved local GGUF chat model.
+llama-cpp-python>=0.3,<0.4
