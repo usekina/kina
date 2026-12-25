@@ -79,19 +79,27 @@ def _generate_reply(user_id, language, passage, key):
 
 
 def render_recording_assistant(language: str, user_id: int) -> tuple[bool, str]:
-    if st.button(tr(language, "AI assistant · help me start", "AIアシスタント・話すきっかけ", "AI 助手 · 帮我打开话匣子"),
+    from reflection_topics import next_topic, topic_text
+    ui_language = st.session_state.get("ui_language", language)
+    if st.button(tr(ui_language, "Give me a topic", "話題をひとつ", "给我一个话题"),
                  key="open_recording_assistant"):
-        st.session_state.reflection_assistant_active = not st.session_state.get("reflection_assistant_active", False)
+        st.session_state.topic_index = next_topic(st.session_state.get("topic_index"))
+        st.session_state.reflection_assistant_active = True
     active = st.session_state.get("reflection_assistant_active", False)
     if active:
         with st.container(border=True):
-            st.caption(tr(language, "Optional local AI. Speak using the recorder below. Guided recordings are kept separate from natural reflections for comparison.",
-                          "任意のローカルAIです。下の録音で答えてください。誘導ありの録音は自然な振り返りと分けて比較します。",
-                          "可选本地 AI。请用下方录音回答；引导式录音与自然表达分开比较。"))
-            if st.button(tr(language, "Give me a question", "質問をください", "给我一个话题"), key="assistant_starter"):
-                _generate_reply(user_id, language, "", "recording_assistant_prompt")
-            if st.session_state.get("recording_assistant_prompt"):
-                st.write(st.session_state.recording_assistant_prompt)
+            if st.button(tr(ui_language, "Another topic", "別の話題", "换一个"), key="assistant_starter"):
+                st.session_state.topic_index = next_topic(st.session_state.get("topic_index"))
+            index = st.session_state.setdefault("topic_index", next_topic())
+            st.session_state.recording_assistant_prompt = topic_text(index, language)
+            st.subheader(st.session_state.recording_assistant_prompt)
+            st.caption(tr(ui_language, "One of 30 prepared questions. Speak in your own way using the recorder below; you can skip any question.",
+                          "30の話題から一つ選びました。下の録音で自由に話してください。答えたくない質問は飛ばせます。",
+                          "从 30 个准备好的问题中随机选一个。用下方录音自由说说，任何问题都可以跳过。"))
+            if st.button(tr(ui_language, "Record without a topic", "話題なしで録音", "不选话题，自由说"), key="clear_recording_topic"):
+                st.session_state.reflection_assistant_active = False
+                st.session_state.recording_assistant_prompt = ""
+                st.rerun()
     return active, st.session_state.get("recording_assistant_prompt", "") if active else ""
 
 
