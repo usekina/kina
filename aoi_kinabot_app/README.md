@@ -1,5 +1,12 @@
 # KinaBot — Aoi-Maintained Application
 
+> Pending implementation review: the private reflection history, initial three-sample
+> reference and optional local assistant change is documented in
+> [the decision and verification record](../docs/feedback/2026-12-25-private-reflection-review.md).
+> It introduces indefinite private retention until deletion after updated consent.
+> Earlier temporary-content descriptions below describe the previous release;
+> the proposed change is not deployed. Voice output remains a follow-up.
+
 > **Current implementation and product direction maintained by Aoi Minamoto through AImoji LLC.**
 
 > **KinaBot is a dignity-first, privacy-aware AI system for longitudinal speech

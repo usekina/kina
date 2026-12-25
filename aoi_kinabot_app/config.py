@@ -3,9 +3,9 @@
 import os
 from pathlib import Path
 
-APP_VERSION = "v1.2-offline-research"
-CONSENT_VERSION = "research-pilot-consent-v2.0"
-SCORING_MODEL_VERSION = "score-v4-internal-pause-span"
+APP_VERSION = "v1.3-private-reflection-history"
+CONSENT_VERSION = "research-pilot-consent-v3.0-private-history"
+SCORING_MODEL_VERSION = "score-v5-smoothed-wording"
 ANALYSIS_PIPELINE_ID = (
     f"pipeline-v1|app={APP_VERSION}|score={SCORING_MODEL_VERSION}|"
     f"stt={os.getenv('KINABOT_STT_PIPELINE', 'whisper-configured')}"

@@ -259,16 +259,22 @@ def score_repetition_pattern(words: list[str]) -> tuple[float, str]:
     return clamp_score(score), f"repeated_instances={repeated_instances}; ratio={ratio:.3f}"
 
 
-def score_emotional_tone(text: str, language: str = "English") -> tuple[float, str]:
+def score_emotional_tone(text: str, language: str = "English") -> tuple[float | None, str]:
     lexicon = EMOTION_WORDS[language_code(language)]
     words = tokenize(text, language)
     positive = sum(1 for word in words if word in lexicon["positive"])
     negative = sum(1 for word in words if word in lexicon["negative"])
     total = positive + negative
     if total == 0:
-        return 50.0, "positive_words=0; negative_words=0; neutral_score_used=true"
-    score = ((positive - negative) / total + 1) * 50
-    return clamp_score(score), f"positive_words={positive}; negative_words={negative}"
+        return None, "positive_words=0; negative_words=0; no_lexicon_evidence=true"
+    # Symmetric add-one smoothing is an explicit engineering display policy,
+    # not a calibrated mood estimate. Raw counts remain unchanged and visible.
+    score = 100 * (positive + 1) / (total + 2)
+    return clamp_score(score), (
+        f"positive_words={positive}; negative_words={negative}; "
+        f"matched_words={total}; smoothing=add-one-v1; prior_each=1; "
+        f"unsmoothed_index={100 * positive / total:.3f}"
+    )
 
 
 def score_transcription_clarity(text: str, language: str = "English") -> tuple[float, str]:
@@ -308,7 +314,7 @@ def calculate_feature_scores(
         built = builder()
         if len(built) == 2:
             score, raw_metric = built
-            failure_reason = None
+            failure_reason = "no_lexicon_evidence" if score is None and feature_name == "Emotional Tone" else None
         else:
             score, raw_metric, failure_reason = built
         results.append(

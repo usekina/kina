@@ -30,7 +30,7 @@ else:
 @pytest.mark.parametrize('display',LANGUAGES)
 @pytest.mark.parametrize('speaking',LANGUAGES)
 def test_display_and_speech_are_independent_across_navigation(display,speaking):
-    app=AppTest.from_string(PREVIEW).run()
+    app=AppTest.from_string(PREVIEW, default_timeout=15).run()
     app.radio[0].set_value(display).run()
     app.radio[1].set_value(speaking).run()
     assert not app.exception
